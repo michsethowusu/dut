@@ -20,11 +20,23 @@ STATE_FILE = os.path.join(STATE_DIR, "apps.json")
 KEEP_DAYS = 62
 SAVE_EVERY = 30      # seconds
 IFACE_CHECK = 60     # seconds; restart NetHogs if the set of interfaces changes
-PHYSICAL = re.compile(r"^(wl|en|eth|ww|usb)")
+VIRTUAL = ("lo", "docker", "veth", "br-", "virbr", "lxc", "waydroid", "tun",
+           "tap", "wg", "tailscale", "zt", "vmnet", "vboxnet", "dummy", "ifb",
+           "cni", "flannel", "cali", "podman", "vxlan", "bond", "team", "bridge")
+PHYSICAL_NAME = re.compile(r"^(ppp|bnep|rndis)")
 
 
 def physical_ifaces():
-    return sorted(i for i in os.listdir("/sys/class/net") if PHYSICAL.match(i))
+    """Real links: hardware-backed devices (Wi-Fi, Ethernet, USB miFi/modems,
+    tethered phones) plus modem interfaces whose names aren't hardware-backed."""
+    ifaces = []
+    for name in os.listdir("/sys/class/net"):
+        if name.startswith(VIRTUAL):
+            continue
+        if (os.path.exists(f"/sys/class/net/{name}/device")
+                or PHYSICAL_NAME.match(name)):
+            ifaces.append(name)
+    return sorted(ifaces)
 
 
 def load():

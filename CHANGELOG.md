@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.2 — 2026-12-08
+
+- Track USB connections too: miFi/hotspot sticks and USB modems (e.g. `enx…`, `usb0`,
+  `wwan0`, `ppp0`) are now detected by their hardware-backed `/sys/class/net` device,
+  not a name prefix, and new USB links are auto-added to vnStat (`AlwaysAddNewInterfaces`)
+- The window footer warns when a physical interface is connected but vnStat isn't counting it
+
 ## v1.0.1 — 2026-10-31
 
 - Apps tab: when per-app tracking is off, the hint now gives the `systemctl` command to turn it on (it used to point at a script that no longer exists)

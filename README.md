@@ -21,8 +21,9 @@ shows how much you've used today against your own cap, warns you before you run 
 - **Warnings.** Desktop notifications at 80% (adjustable) and 100% of your daily cap and plan.
 - **Per-app usage (optional).** See which apps used the most data today or this cycle.
 - **History.** The last 7 days at a glance, and live download/upload speed.
-- **Counts only what costs you money.** Tracks Wi-Fi, Ethernet, mobile modems and USB
-  tethering, and ignores Docker, LXC, VPN bridges and other virtual interfaces.
+- **Counts only what costs you money.** Tracks Wi-Fi, Ethernet, USB miFi/hotspots and USB
+  modems, and phone tethering, and ignores Docker, LXC, VPN bridges and other virtual interfaces.
+  New USB links are picked up automatically.
 - **Lightweight.** A single Python file over [vnStat](https://humdi.net/vnstat/), which does
   the counting in the background and keeps totals across reboots.
 
@@ -51,6 +52,13 @@ services: vnStat for total usage and `dut-apps` for per-app usage.
 
 > vnStat only counts from the moment it's installed, so the first day shows only part of the
 > day's usage.
+
+USB miFi sticks, USB modems and tethered phones are detected automatically, even when plugged
+in after install. If the footer says an interface isn't being counted, add it once with:
+
+```bash
+sudo vnstat --add -i <interface>   # interface name is shown in the footer
+```
 
 To turn per-app tracking off: `sudo systemctl disable --now dut-apps`
 

@@ -10,5 +10,19 @@ if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
     systemctl try-restart dut-apps.service >/dev/null 2>&1 || true    # upgrade
   fi
 fi
+# Track USB miFi/modems and tethered phones connected after install: ask vnStat
+# to pick up new interfaces automatically and add any physical links present now.
+if command -v vnstat >/dev/null 2>&1; then
+  if [ -f /etc/vnstat.conf ]; then
+    sed -i -E 's/^[[:space:]]*;?[[:space:]]*AlwaysAddNewInterfaces[[:space:]].*/AlwaysAddNewInterfaces 1/' /etc/vnstat.conf
+    grep -Eq '^[[:space:]]*AlwaysAddNewInterfaces' /etc/vnstat.conf \
+      || printf '\nAlwaysAddNewInterfaces 1\n' >> /etc/vnstat.conf
+  fi
+  for dev in /sys/class/net/*; do
+    [ -e "$dev/device" ] || continue          # hardware-backed links only
+    vnstat --add -i "${dev##*/}" >/dev/null 2>&1 || true
+  done
+  systemctl try-restart vnstat.service >/dev/null 2>&1 || true
+fi
 command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 exit 0

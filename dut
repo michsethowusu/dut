@@ -22,7 +22,7 @@ for _name in ("AyatanaAppIndicator3", "AppIndicator3"):
     except (ValueError, ImportError):
         pass
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 CONFIG_DIR = os.path.expanduser("~/.config/dut")  # per-user settings
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -34,8 +34,12 @@ DEFAULTS = {
     "notified": {},        # cycle-start -> highest threshold already notified
 }
 APPS_FILE = "/var/lib/dut/apps.json"  # written by dut-collector
-# Real network devices only: Wi-Fi, Ethernet, mobile modem, phone USB tethering.
-PHYSICAL = re.compile(r"^(wl|en|eth|ww|usb)")
+# Virtual/bridge/tunnel interfaces never cost mobile data on their own.
+VIRTUAL = ("lo", "docker", "veth", "br-", "virbr", "lxc", "waydroid", "tun",
+           "tap", "wg", "tailscale", "zt", "vmnet", "vboxnet", "dummy", "ifb",
+           "cni", "flannel", "cali", "podman", "vxlan", "bond", "team", "bridge")
+# Modem links that may lack a /sys/class/net/<iface>/device symlink.
+PHYSICAL_NAME = re.compile(r"^(ppp|bnep|rndis)")
 
 
 def load_config():
@@ -78,27 +82,38 @@ def cycle_bounds(today, start_day):
 
 
 def physical_ifaces():
-    return sorted(i for i in os.listdir("/sys/class/net") if PHYSICAL.match(i))
+    """Real links: hardware-backed devices (Wi-Fi, Ethernet, USB miFi/modems,
+    tethered phones) plus modem interfaces whose names aren't hardware-backed."""
+    ifaces = []
+    for name in os.listdir("/sys/class/net"):
+        if name.startswith(VIRTUAL):
+            continue
+        if (os.path.exists(f"/sys/class/net/{name}/device")
+                or PHYSICAL_NAME.match(name)):
+            ifaces.append(name)
+    return sorted(ifaces)
 
 
 def read_vnstat_days():
-    """Return {date: [rx, tx]} summed over physical interfaces, plus an error string."""
+    """Return ({date: [rx, tx]} over physical interfaces, error, tracked names)."""
     try:
         out = subprocess.run(["vnstat", "--json", "d"], capture_output=True,
                              text=True, timeout=10, check=True).stdout
         data = json.loads(out)
     except Exception as e:  # noqa: BLE001
-        return {}, f"Could not read vnStat: {e}"
-    days = {}
+        return {}, f"Could not read vnStat: {e}", set()
+    physical = set(physical_ifaces())
+    days, tracked = {}, set()
     for iface in data.get("interfaces", []):
-        if not PHYSICAL.match(iface["name"]):
+        tracked.add(iface["name"])
+        if iface["name"] not in physical:
             continue
         for d in iface["traffic"].get("day", []):
             key = dt.date(d["date"]["year"], d["date"]["month"], d["date"]["day"])
             acc = days.setdefault(key, [0, 0])
             acc[0] += d["rx"]
             acc[1] += d["tx"]
-    return days, ""
+    return days, "", tracked
 
 
 def read_app_usage(first_day, last_day):
@@ -290,7 +305,7 @@ class App(Gtk.ApplicationWindow):
         return True
 
     def refresh(self):
-        days, err = read_vnstat_days()
+        days, err, tracked = read_vnstat_days()
         today = dt.date.today()
         start, reset = cycle_bounds(today, int(self.cfg["cycle_start_day"]))
         cycle_days = [d for d in days if start <= d <= today]
@@ -369,8 +384,13 @@ class App(Gtk.ApplicationWindow):
         self.days_grid.show_all()
         self._refresh_apps(today if self.apps_range.get_active_id() == "today" else start, today)
 
-        tracked = ", ".join(physical_ifaces()) or "none found"
-        note = f"Tracking: {tracked}. vnStat saves every ~5 min. Updated {dt.datetime.now():%H:%M}."
+        ifaces = physical_ifaces()
+        names = ", ".join(ifaces) or "none found"
+        note = f"Tracking: {names}. vnStat saves every ~5 min. Updated {dt.datetime.now():%H:%M}."
+        untracked = [i for i in ifaces if i not in tracked]
+        if untracked:
+            note += (f"\nvnStat isn't counting {', '.join(untracked)} yet. Run: "
+                     f"sudo vnstat --add -i {untracked[0]}  (or set AlwaysAddNewInterfaces 1)")
         if first > start:
             note += f"\nRecords start {first:%d %b}; usage before that isn't counted."
         self.foot_lbl.set_text(err or note)
